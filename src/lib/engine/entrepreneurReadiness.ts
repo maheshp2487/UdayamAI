@@ -110,7 +110,7 @@ export class EntrepreneurReadinessEngine {
     // LAYER 2: Financial Readiness Score (0-100)
     // ─────────────────────────────────────────────────────────
     // Reuse existing financial calculator. Do not duplicate logic.
-    const finPlan = FinancialCalculator.calculatePS26091(validData.availableMarginCapital);
+    const finPlan = FinancialCalculator.calculateConcessionalPlan(validData.availableMarginCapital);
     
     let layer2Score = 0;
     if (finPlan.outOfRange) {

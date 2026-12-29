@@ -1,4 +1,6 @@
-import React from 'react';
+'use client';
+
+import { useId } from 'react';
 
 interface LogoProps {
   size?: 'sm' | 'md' | 'lg';
@@ -15,6 +17,11 @@ export function Logo({
   contained = true,
   className = '',
 }: LogoProps) {
+  const uid = useId().replace(/:/g, '');
+  const bgGradId = `udayamBg-${uid}`;
+  const sunGradId = `udayamSun-${uid}`;
+  const sparkGradId = `udayamSpark-${uid}`;
+
   const iconSizes = {
     sm: 'h-8 w-8',
     md: 'h-9 w-9',
@@ -28,7 +35,7 @@ export function Logo({
   };
 
   const aiBadgeSizes = {
-    sm: 'text-[10px] px-1 py-0.2',
+    sm: 'text-[10px] px-1 py-0.5',
     md: 'text-xs px-1.5 py-0.5',
     lg: 'text-xs px-2 py-0.5',
   };
@@ -47,69 +54,65 @@ export function Logo({
           : ''
       } ${className}`}
     >
-      {/* Contained Emblem: Sunrise (Udayam) + AI Spark */}
-      <div className={`relative ${iconSizes[size]} shrink-0 rounded-xl overflow-hidden shadow-xs ring-1 ring-amber-300/60`}>
+      <div
+        className={`relative ${iconSizes[size]} shrink-0 rounded-xl overflow-hidden shadow-xs ring-1 ring-amber-300/60`}
+      >
         <svg
           viewBox="0 0 36 36"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           className="w-full h-full"
+          aria-hidden="true"
         >
-          {/* Rich Radial/Linear Amber Gradient Background */}
           <defs>
-            <linearGradient id="udayamBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <linearGradient id={bgGradId} x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor="#f59e0b" />
               <stop offset="45%" stopColor="#d97706" />
               <stop offset="100%" stopColor="#b45309" />
             </linearGradient>
-            <linearGradient id="sunGoldGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+            <linearGradient id={sunGradId} x1="0%" y1="100%" x2="100%" y2="0%">
               <stop offset="0%" stopColor="#ffffff" />
               <stop offset="100%" stopColor="#fef3c7" />
             </linearGradient>
-            <linearGradient id="aiSparkGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <linearGradient id={sparkGradId} x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor="#ffffff" />
               <stop offset="100%" stopColor="#fde68a" />
             </linearGradient>
           </defs>
 
-          {/* Shield Base */}
-          <rect width="36" height="36" rx="9" fill="url(#udayamBgGrad)" />
-
-          {/* Subtle geometric grid line */}
-          <circle cx="18" cy="20" r="11" stroke="rgba(255,255,255,0.18)" strokeWidth="1" strokeDasharray="2 2" />
-
-          {/* Sunrise Rays (Udayam / Rising Dawn) */}
-          <path d="M18 5 L18 8.5" stroke="url(#sunGoldGrad)" strokeWidth="2" strokeLinecap="round" />
-          <path d="M11 8 L13 11" stroke="url(#sunGoldGrad)" strokeWidth="1.8" strokeLinecap="round" />
-          <path d="M25 8 L23 11" stroke="url(#sunGoldGrad)" strokeWidth="1.8" strokeLinecap="round" />
-          <path d="M6 14 L9.5 15.5" stroke="url(#sunGoldGrad)" strokeWidth="1.8" strokeLinecap="round" />
-          <path d="M30 14 L26.5 15.5" stroke="url(#sunGoldGrad)" strokeWidth="1.8" strokeLinecap="round" />
-
-          {/* Dynamic 'U' Curve (Upward Enterprise Lift) */}
+          <rect width="36" height="36" rx="9" fill={`url(#${bgGradId})`} />
+          <circle
+            cx="18"
+            cy="20"
+            r="11"
+            stroke="rgba(255,255,255,0.18)"
+            strokeWidth="1"
+            strokeDasharray="2 2"
+          />
+          <path d="M18 5 L18 8.5" stroke={`url(#${sunGradId})`} strokeWidth="2" strokeLinecap="round" />
+          <path d="M11 8 L13 11" stroke={`url(#${sunGradId})`} strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M25 8 L23 11" stroke={`url(#${sunGradId})`} strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M6 14 L9.5 15.5" stroke={`url(#${sunGradId})`} strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M30 14 L26.5 15.5" stroke={`url(#${sunGradId})`} strokeWidth="1.8" strokeLinecap="round" />
           <path
             d="M10.5 14.5 C10.5 24.5, 25.5 24.5, 25.5 14.5"
-            stroke="url(#sunGoldGrad)"
+            stroke={`url(#${sunGradId})`}
             strokeWidth="3.2"
             strokeLinecap="round"
           />
-
-          {/* Rising Sun Core Disc */}
           <path
             d="M13 20 C13 16.5, 23 16.5, 23 20 Z"
-            fill="url(#sunGoldGrad)"
+            fill={`url(#${sunGradId})`}
             opacity="0.95"
           />
-
-          {/* AI Spark Star at Sunrise Center */}
           <path
             d="M18 10.5 L19.2 13.2 L22 14.2 L19.2 15.2 L18 18 L16.8 15.2 L14 14.2 L16.8 13.2 Z"
-            fill="url(#aiSparkGrad)"
+            fill={`url(#${sparkGradId})`}
           />
         </svg>
       </div>
 
-      {/* Contained Brand Text & Tagline */}
-      <div className="flex flex-col justify-center">
+      <div className="flex flex-col justify-center min-w-0">
         <div className="flex items-center space-x-1.5 leading-none">
           <span className={`font-extrabold ${textSizes[size]} tracking-tight text-slate-900`}>
             Udayam
@@ -121,7 +124,7 @@ export function Logo({
           </span>
         </div>
         {showTagline && (
-          <span className="text-[10.5px] text-amber-900/80 font-semibold tracking-normal mt-0.5 line-clamp-1">
+          <span className="hidden 2xl:block text-[10px] text-amber-900/80 font-semibold tracking-normal mt-0.5 truncate max-w-[210px]">
             {tagline}
           </span>
         )}

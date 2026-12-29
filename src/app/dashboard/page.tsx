@@ -1,133 +1,131 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { 
-  FileText, 
-  MapPin, 
-  Calendar, 
-  Trash2, 
-  ArrowRight, 
-  ShieldCheck, 
-  Coins, 
-  PlusCircle, 
-  ExternalLink,
-  Edit3
+import {
+  ArrowRight,
+  Calendar,
+  Download,
+  Edit3,
+  FileText,
+  MapPin,
+  PlusCircle,
+  ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Language, translations } from '@/lib/i18n/translations';
+import { useLanguage } from '@/lib/i18n/LanguageContext';
+import {
+  clearAllSavedAppraisals,
+  loadSavedAppraisals,
+  removeSavedAppraisal,
+  type SavedAppraisal,
+} from '@/components/agent/constants';
 
-interface SavedAppraisal {
-  id: string;
-  timestamp: string;
-  ventureName: string;
-  location: string;
-  capex: number;
-  margin: number;
-  subsidy: number;
-  subsidyPercent: number;
-  dscr: number;
-  loan: number;
-  inputs: {
-    idea: string;
-    location: string;
-    budget: number;
-    businessScale: string;
-    premisesType: string;
-    experienceLevel: string;
-    entrepreneurCategory: string;
-    areaType: string;
-  };
-}
+const subscribe = () => () => {};
+const getServerTrue = () => false;
+const getClientTrue = () => true;
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [savedAppraisals, setSavedAppraisals] = useState<SavedAppraisal[]>([]);
-  const [isLoaded, setIsLoaded] = useState(false);
-  const [lang, setLang] = useState<Language>('en');
+  const { language } = useLanguage();
+  const isClient = useSyncExternalStore(subscribe, getClientTrue, getServerTrue);
+  const [refreshTick, setRefreshTick] = useState(0);
 
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const storedLang = localStorage.getItem('udayam_language') as Language;
-      if (storedLang && (storedLang === 'en' || storedLang === 'hi' || storedLang === 'ta')) {
-        setLang(storedLang);
-      }
-
-      const handleLangChange = (e: Event) => {
-        const detail = (e as CustomEvent).detail;
-        if (detail && (detail === 'en' || detail === 'hi' || detail === 'ta')) {
-          setLang(detail);
-        }
-      };
-
-      window.addEventListener('udayam_language_changed', handleLangChange);
-
-      try {
-        const stored = localStorage.getItem('udayam_saved_appraisals');
-        if (stored) {
-          setSavedAppraisals(JSON.parse(stored));
-        }
-      } catch (e) {
-        console.warn('Could not parse saved appraisals', e);
-      } finally {
-        setIsLoaded(true);
-      }
-
-      return () => window.removeEventListener('udayam_language_changed', handleLangChange);
-    }
-  }, []);
+  // Force re-read from localStorage when user deletes or clears
+  void refreshTick;
+  const savedAppraisals: SavedAppraisal[] = isClient ? loadSavedAppraisals() : [];
 
   const handleDelete = (id: string) => {
-    const updated = savedAppraisals.filter((item) => item.id !== id);
-    setSavedAppraisals(updated);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('udayam_saved_appraisals', JSON.stringify(updated));
-    }
+    removeSavedAppraisal(id);
+    setRefreshTick((t) => t + 1);
   };
 
-  const handleReAppraise = (appraisal: SavedAppraisal) => {
+  const handleClearAll = () => {
+    clearAllSavedAppraisals();
+    setRefreshTick((t) => t + 1);
+  };
+
+  const handleExport = (item: SavedAppraisal) => {
+    const blob = new Blob([JSON.stringify(item, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${item.ventureName.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}_dpr.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleOpenDpr = (item: SavedAppraisal) => {
+    if (item.result) {
+      router.push(`/agent?savedId=${encodeURIComponent(item.id)}`);
+      return;
+    }
+    handleModify(item);
+  };
+
+  const handleModify = (item: SavedAppraisal) => {
     const params = new URLSearchParams({
-      idea: appraisal.inputs.idea || appraisal.ventureName,
-      location: appraisal.inputs.location || appraisal.location,
-      budget: String(appraisal.inputs.budget || appraisal.margin),
-      scale: appraisal.inputs.businessScale || 'Micro / Mobile Kiosk',
-      area: appraisal.inputs.areaType || 'Rural',
-      category: appraisal.inputs.entrepreneurCategory || 'Women',
+      idea: item.inputs.idea || item.ventureName,
+      location: item.inputs.location || item.location,
+      budget: String(item.inputs.budget || item.margin),
+      scale: item.inputs.businessScale || 'Standard Small Commercial Unit',
+      area: item.inputs.areaType || 'Rural',
+      category: item.inputs.entrepreneurCategory || 'Women',
     });
     router.push(`/agent?${params.toString()}`);
   };
 
   return (
     <div className="min-h-screen bg-slate-50/60 text-slate-900 pb-20">
-      
-      {/* Dashboard Top Header */}
       <section className="bg-white border-b border-slate-200 py-10">
         <div className="container mx-auto px-4 sm:px-6 max-w-5xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900 mb-2">
-              <span>{lang === 'hi' ? 'सहेजी गई क्रेडिट रिपोर्ट' : lang === 'ta' ? 'சேமிக்கப்பட்ட கடன் அறிக்கைகள்' : 'Saved Credit Reports'}</span>
+              <span>
+                {language === 'hi'
+                  ? 'सहेजी गई क्रेडिट रिपोर्ट'
+                  : language === 'ta'
+                  ? 'சேமிக்கப்பட்ட கடன் அறிக்கைகள்'
+                  : 'Saved Credit Reports (Browser Local Storage)'}
+              </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-              {lang === 'hi' ? 'मेरी उद्यम परियोजना रिपोर्ट (DPR)' : lang === 'ta' ? 'எனது வணிக கடன் திட்ட அறிக்கைகள்' : 'My Venture Appraisals & DPR Archive'}
+              {language === 'hi'
+                ? 'मेरी उद्यम परियोजना रिपोर्ट (DPR)'
+                : language === 'ta'
+                ? 'எனது வணிக கடன் திட்ட அறிக்கைகள்'
+                : 'My Venture Appraisals & DPR Archive'}
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Review, update, and re-appraise your saved Detailed Project Reports.
+              Open saved DPRs instantaneously, export JSON archives, or edit parameters and re-run live AI underwriting.
             </p>
           </div>
 
-          <Link href="/agent">
-            <Button className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-xs flex items-center space-x-2 transition-all">
-              <PlusCircle className="h-4 w-4" />
-              <span>{lang === 'hi' ? 'नई रिपोर्ट बनाएं' : lang === 'ta' ? 'புதிய அறிக்கை' : 'Appraise New Venture'}</span>
-            </Button>
-          </Link>
+          <div className="flex items-center gap-2">
+            {savedAppraisals.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleClearAll}
+                className="border-slate-300 text-slate-600 hover:text-red-700 hover:border-red-200 text-xs"
+              >
+                Clear All
+              </Button>
+            )}
+            <Link href="/agent">
+              <Button className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-xs flex items-center space-x-2">
+                <PlusCircle className="h-4 w-4" />
+                <span>Appraise New Venture</span>
+              </Button>
+            </Link>
+          </div>
         </div>
       </section>
 
-      {/* Main List */}
       <section className="container mx-auto px-4 sm:px-6 max-w-5xl pt-8">
-        {!isLoaded ? (
+        {!isClient ? (
           <div className="p-12 text-center text-xs text-slate-500">Loading saved appraisals...</div>
         ) : savedAppraisals.length === 0 ? (
           <div className="p-10 rounded-2xl bg-white border border-amber-200/70 shadow-xs text-center max-w-lg mx-auto space-y-4">
@@ -135,16 +133,14 @@ export default function DashboardPage() {
               <FileText className="h-7 w-7" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-900">
-                {lang === 'hi' ? 'कोई प्रोजेक्ट रिपोर्ट अभी तक नहीं बनाई गई है' : lang === 'ta' ? 'திட்ட அறிக்கைகள் எதுவும் இதுவரை உருவாக்கப்படவில்லை' : 'No Project Reports Generated Yet'}
-              </h3>
+              <h2 className="text-base font-bold text-slate-900">No Project Reports Saved Yet</h2>
               <p className="text-xs text-slate-500 mt-1.5 max-w-sm mx-auto leading-relaxed">
-                Appraise your first business idea in 5 simple questions to calculate bank-standard equipment costs, government subsidies, and debt coverage.
+                Complete a live 5-question appraisal to save Detailed Project Reports locally in your browser (zero server PII storage).
               </p>
             </div>
             <Link href="/agent">
               <Button className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-6 py-3 rounded-xl shadow-xs">
-                {lang === 'hi' ? 'रिपोर्ट बनाना शुरू करें' : lang === 'ta' ? 'அறிக்கை பெறத் தொடங்கு' : 'Start Step-by-Step Appraisal'}
+                Start Step-by-Step Appraisal
               </Button>
             </Link>
           </div>
@@ -165,14 +161,26 @@ export default function DashboardPage() {
                       <h2 className="text-base font-bold text-slate-900 leading-snug">
                         {item.ventureName}
                       </h2>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(item.id)}
-                        className="text-slate-400 hover:text-red-600 transition-colors p-1"
-                        title="Delete from archive"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleExport(item)}
+                          className="text-slate-400 hover:text-amber-700 transition-colors p-1 cursor-pointer"
+                          title="Export JSON"
+                          aria-label="Export JSON"
+                        >
+                          <Download className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(item.id)}
+                          className="text-slate-400 hover:text-red-600 transition-colors p-1 cursor-pointer"
+                          title="Delete report"
+                          aria-label="Delete report"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
 
                     <div className="flex items-center space-x-3 text-xs text-slate-500 mb-3">
@@ -191,10 +199,9 @@ export default function DashboardPage() {
                       </span>
                     </div>
 
-                    {/* Financial Summary */}
                     <div className="grid grid-cols-3 gap-2 p-3 rounded-xl bg-amber-50/40 border border-amber-100 text-xs font-mono">
                       <div>
-                        <div className="text-[10px] text-slate-500 font-sans">Outlay</div>
+                        <div className="text-[10px] text-slate-500 font-sans">CapEx</div>
                         <div className="font-bold text-slate-900 mt-0.5">
                           ₹{(item.capex / 100000).toFixed(2)}L
                         </div>
@@ -206,7 +213,7 @@ export default function DashboardPage() {
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-emerald-800 font-sans font-medium">Grant</div>
+                        <div className="text-[10px] text-emerald-800 font-sans font-medium">Subsidy</div>
                         <div className="font-bold text-emerald-700 mt-0.5">
                           {item.subsidyPercent}%
                         </div>
@@ -215,8 +222,12 @@ export default function DashboardPage() {
                   </div>
 
                   <div className="pt-2 flex items-center justify-between border-t border-slate-100">
-                    <div className="flex items-center space-x-1.5 text-xs text-emerald-800 font-semibold">
-                      <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                    <div
+                      className={`flex items-center space-x-1.5 text-xs font-semibold ${
+                        item.dscr >= 1.25 ? 'text-emerald-800' : 'text-red-700'
+                      }`}
+                    >
+                      <ShieldCheck className="h-4 w-4 shrink-0" />
                       <span>DSCR: {item.dscr}x</span>
                     </div>
 
@@ -224,16 +235,16 @@ export default function DashboardPage() {
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => handleReAppraise(item)}
+                        onClick={() => handleModify(item)}
                         className="bg-white border-amber-200 text-amber-950 hover:bg-amber-50 text-xs h-8 px-2.5 rounded-lg"
                       >
                         <Edit3 className="h-3.5 w-3.5 mr-1 text-amber-700" />
-                        Modify
+                        Edit
                       </Button>
 
                       <Button
                         size="sm"
-                        onClick={() => handleReAppraise(item)}
+                        onClick={() => handleOpenDpr(item)}
                         className="bg-amber-600 hover:bg-amber-700 text-white text-xs h-8 px-3 rounded-lg shadow-2xs"
                       >
                         <span>Open DPR</span>
@@ -247,7 +258,6 @@ export default function DashboardPage() {
           </div>
         )}
       </section>
-
     </div>
   );
 }

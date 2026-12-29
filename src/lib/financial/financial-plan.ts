@@ -1,9 +1,9 @@
 // ============================================================
-// PS 26091 — Canonical Financial Structuring Engine
+// Canonical 10/90 Concessional Financial Structuring Engine
 // Single Source of Truth for all financial calculations.
 // ============================================================
 
-export interface PS26091CalculationResult {
+export interface ConcessionalLoanResult {
   availableMargin: number;
   projectCost: number;
   requestedLoan: number;       // 90% of projectCost before caps
@@ -53,14 +53,34 @@ const TERM_LOAN = {
 
 export class FinancialCalculator {
   /**
-   * PS 26091 core calculation.
+   * 10/90 concessional loan core calculation.
    * Input: The user's available 10% margin capital.
    * Output: Full financial structuring plan including scheme routing,
    *         capped loan amount, quarterly schedule, and moratorium.
    */
-  static calculatePS26091(availableMargin: number): PS26091CalculationResult {
-    const projectCost = availableMargin / 0.10;
-    const requestedLoan = projectCost * 0.90;
+  static calculateConcessionalPlan(availableMargin: number): ConcessionalLoanResult {
+    if (!Number.isFinite(availableMargin) || availableMargin <= 0) {
+      return {
+        availableMargin: Math.max(0, Number.isFinite(availableMargin) ? availableMargin : 0),
+        projectCost: 0,
+        requestedLoan: 0,
+        effectiveLoan: 0,
+        schemeName: "Invalid Margin Amount",
+        schemeId: "out_of_range",
+        interestRate: 0,
+        tenureMonths: 0,
+        moratoriumMonths: 0,
+        quarterlyPayment: 0,
+        totalInterest: 0,
+        totalRepayment: 0,
+        outOfRange: true,
+        warningMessage: "Please enter a positive 10% margin capital amount to structure your project loan.",
+        amortizationSchedule: [],
+      };
+    }
+
+    const projectCost = Math.round(availableMargin / 0.10);
+    const requestedLoan = Math.round(projectCost * 0.90);
 
     // ── Scheme Routing ───────────────────────────────────────
     if (projectCost > TERM_LOAN.projectCostMaxInclusive) {
@@ -153,7 +173,7 @@ export class FinancialCalculator {
     };
 
     // Test 1: ₹14,000 margin → ₹1.40 lakh project → Micro Finance → loan capped at ₹1.25 lakh
-    const t1 = FinancialCalculator.calculatePS26091(14000);
+    const t1 = FinancialCalculator.calculateConcessionalPlan(14000);
     assert("T1: Margin ₹14,000 → projectCost = ₹1,40,000", t1.projectCost === 140000);
     assert("T1: Routes to Micro Finance", t1.schemeId === "micro_finance");
     assert("T1: requestedLoan = ₹1,26,000", t1.requestedLoan === 126000);
@@ -162,7 +182,7 @@ export class FinancialCalculator {
     assert("T1: Not out-of-range", !t1.outOfRange);
 
     // Test 2: ₹15,000 margin → ₹1.50 lakh project → Term Loan → ₹1.35 lakh loan (no cap needed)
-    const t2 = FinancialCalculator.calculatePS26091(15000);
+    const t2 = FinancialCalculator.calculateConcessionalPlan(15000);
     assert("T2: Margin ₹15,000 → projectCost = ₹1,50,000", t2.projectCost === 150000);
     assert("T2: Routes to Term Loan", t2.schemeId === "term_loan");
     assert("T2: requestedLoan = ₹1,35,000", t2.requestedLoan === 135000);
@@ -171,7 +191,7 @@ export class FinancialCalculator {
     assert("T2: Not out-of-range", !t2.outOfRange);
 
     // Test 3: ₹50 lakh project cost → margin ₹5,00,000 → Term Loan → capped at ₹45 lakh
-    const t3 = FinancialCalculator.calculatePS26091(500000);
+    const t3 = FinancialCalculator.calculateConcessionalPlan(500000);
     assert("T3: Margin ₹5,00,000 → projectCost = ₹50,00,000", t3.projectCost === 5000000);
     assert("T3: Routes to Term Loan", t3.schemeId === "term_loan");
     assert("T3: requestedLoan = ₹45,00,000", t3.requestedLoan === 4500000);
@@ -179,7 +199,7 @@ export class FinancialCalculator {
     assert("T3: Not out-of-range", !t3.outOfRange);
 
     // Test 4: Project cost above ₹50 lakh → out-of-range
-    const t4 = FinancialCalculator.calculatePS26091(510000); // → ₹51 lakh project
+    const t4 = FinancialCalculator.calculateConcessionalPlan(510000); // → ₹51 lakh project
     assert("T4: Margin ₹5,10,000 → projectCost = ₹51,00,000", t4.projectCost === 5100000);
     assert("T4: outOfRange = true", t4.outOfRange);
     assert("T4: effectiveLoan = 0", t4.effectiveLoan === 0);

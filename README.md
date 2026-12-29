@@ -1,45 +1,108 @@
 # UdayamAI
 
-**Know your market. Plan your business. Build your future.**
+**Hyper-local business advisory and financial structuring for Indian micro-entrepreneurs.**
 
-UdayamAI is a multilingual hyper-local business advisory and financial structuring platform. It helps rural and semi-urban micro-entrepreneurs evaluate business ideas using location-aware market intelligence and build a clear financing plan before applying for concessional credit.
+UdayamAI is a multilingual web platform for **hyper-local business advisory and concessional financial structuring** for Indian rural and semi-urban micro-entrepreneurs.
 
-This project was built to solve **Smart India Hackathon Problem Statement 26091**: 
-*AI-Driven Hyper-Local Business Advisory and Financial Structuring Assistant for Rural Micro-Entrepreneurs*.
+## Features
 
-## Core Features
+- **Project Appraisal Studio (`/agent`)**
+  - Five-step manual onboarding for any business idea, optional shop name, district/state, rural/urban area, premises, starting savings, scale, social category, and experience.
+  - Multi-stage analysis combining live AI market intelligence, equipment costing, and strategic synthesis with deterministic banking math.
+  - Real-time NDJSON progress streaming as each appraisal stage completes.
+  - Seven interactive report sections: Capital & Loan (`3Y / 5Y / 7Y` tenure switcher), Equipment Quotes, Daily Profit & Cashflow, Government Schemes, Market & SWOT, Launch Timeline & Licenses, and Sensitivity Simulator.
+  - Full multi-section A4 print/PDF dossier export.
+- **Scheme Matching & 10/90 Concessional Structuring**
+  - Evaluates eligibility across **PMEGP** (15%–35% back-ended capital subsidy), **PM SVANidhi**, **MUDRA** (Shishu / Kishor / Tarun), and **CGTMSE**.
+  - Implements the **10/90 concessional lending rule** with Micro Finance (`≤ ₹1.40L`, `6.5%`, `3 yr`, `3 mo` moratorium) and Term Loan (`≤ ₹50L`, `8.0%`, `7 yr`, `6 mo` moratorium) routing plus quarterly amortization schedules.
+  - Computes reconciled Means of Finance, reducing-balance EMI, daily break-even volume, ROI, payback period, and Debt Service Coverage Ratio (DSCR) with transparent risk alerts.
+- **Journey Readiness Assessment (`/readiness`)**
+  - Explainable 3-layer **Analytic Hierarchy Process (AHP)** scoring model across 12 named factors (`CR < 0.10`), financial readiness via the 10/90 loan engine, and a bounded regional ecosystem multiplier (`±15%`).
+- **Multilingual Support (`EN` / `हिन्दी` / `தமிழ்`)**
+  - Shared language context spanning navigation, questionnaires, generated reports, and the context-aware assistant.
+- **Context-Aware Assistant**
+  - Floating multi-turn advisor grounded in the active project report figures.
+- **Local DPR Archive (`/dashboard`), Feedback (`/feedback`) & System Diagnostics (`/admin`)**
+  - Browser-local archive to reopen, edit, export JSON, or delete saved project reports.
+  - Feedback submission endpoint (`/api/feedback`) and health/boundary self-test endpoint (`/api/health`).
 
-1. **Hyper-Local Business Feasibility Analysis**
-   Evaluates a business idea based on Geographic Location, Margin Capital, and Business Category. Generates:
-   - Market Reach (5–10km radius)
-   - Local Opportunity Analysis
-   - Localized SWOT & Threat Identification
-   - Competitor Mapping
-   - Product Market Value & Pricing Strategy
+## Tech Stack
 
-2. **Smart Financial Structuring (10/90 Rule)**
-   Automatically structures the proposed business using a strict 10% Margin / 90% Loan formulation:
-   - **Project Cost Calculation**: `Margin / 0.10`
-   - **Micro Finance Auto-Routing**: Applied when Project Cost ≤ 1.40 Lakh (6.5% interest, 3 years, 3 mo moratorium).
-   - **Term Loan Auto-Routing**: Applied when Project Cost > 1.40 Lakh (8% interest, 7 years, 6 mo moratorium).
-   - **Quarterly EMI & Moratorium Engine**: Generates precise quarterly amortization schedules including simple interest accumulation during the moratorium.
-   - **Working Capital Allocation**: Breaks down fixed costs vs operational buffer.
-
-3. **Journey Readiness AHP Engine**
-   A transparent, deterministic scoring engine using the Analytic Hierarchy Process (AHP) to evaluate entrepreneurial readiness without black-box ML models:
-   - **Archetype Layer (60%)**: Scores psychological traits, preparedness, and experience based on published non-financial SME viability research.
-   - **Financial Layer (40%)**: Embeds project cost viability and funding capability.
-   - **Regional Multiplier (±15%)**: Contextualizes the score against the state's entrepreneurial ecosystem index.
-   - **Transparent Methodology**: A dedicated methodology page exposing all citations, matrices, and consistency ratios (CR < 0.10) to the user.
-
-4. **Deterministic Demo Fallback**
-   Even without live internet or AI API credentials, UdayamAI operates at 100% functionality using a deterministic, rule-based fallback architecture perfect for offline judging.
+- **Framework**: Next.js 16 (App Router, Turbopack), React 19, TypeScript
+- **Styling**: Tailwind CSS v4, shadcn/ui primitives, Lucide icons
+- **Charts**: Recharts
+- **Validation**: Zod
+- **AI SDK**: `@google/genai` (structured JSON with schema validation and multi-turn chat)
 
 ## Getting Started
 
 ```bash
 npm install
+cp .env.example .env
+# Add your GOOGLE_GEMINI_API_KEY to .env
 npm run dev
 ```
 
-Visit `http://localhost:3000` to begin the journey. Click **Analyze My Business Idea** to access the hyper-local assessment wizard.
+Open `http://localhost:3000`.
+
+### Environment Variables
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| `GOOGLE_GEMINI_API_KEY` | For AI appraisal & chat | API key from Google AI Studio |
+| `GEMINI_MODEL` | Optional | Overrides the default model |
+
+> Deterministic engines (**10/90 loan structuring**, **quarterly amortization**, and **AHP Journey Readiness**) work without an API key.
+
+## Scripts
+
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Start the development server |
+| `npm run build` | Create an optimized production build |
+| `npm run start` | Serve the production build |
+| `npm run lint` | Run ESLint |
+| `npm run typecheck` | Run TypeScript strict checks |
+| `npm test` | Run deterministic financial, scheme, and AHP unit tests |
+
+## Project Structure
+
+```text
+src/
+├── app/                 # App Router pages & API route handlers
+│   ├── agent/           # 5-step appraisal studio & interactive DPR report
+│   ├── readiness/       # 3-layer AHP Journey Readiness assessment
+│   ├── dashboard/       # Browser-local saved DPR archive
+│   ├── business-ideas/  # Direct custom idea launcher
+│   ├── methodology/     # Architecture & financial formulas
+│   ├── about/           # Platform overview
+│   ├── feedback/        # User feedback form
+│   ├── admin/           # System health, boundary tests & feedback summary
+│   └── api/             # agent, chat, advisory, feedback, health
+├── components/
+│   ├── agent/           # Wizard, progress tracker, report tabs & printable DPR
+│   ├── layout/          # Responsive multilingual Header & Footer
+│   └── ui/              # Shared UI components & FloatingCopilot
+└── lib/
+    ├── agent/           # Orchestrator, finance helpers, scheme matching, Zod schemas
+    ├── ai/              # Server-side Gemini client
+    ├── data/            # Regional ecosystem baseline index
+    ├── engine/          # AHP Journey Readiness engine & weights
+    ├── financial/       # Concessional 10/90 loan calculator
+    └── i18n/            # LanguageContext & EN/HI/TA translations
+scripts/
+└── run-tests.mjs        # Unit & boundary test runner
+docs/                    # Domain spec, architecture & methodology docs
+```
+
+## Documentation
+
+- [Domain Specification](docs/DOMAIN_SPEC.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Setup Guide](docs/SETUP_GUIDE.md)
+- [Readiness Model Methodology](docs/READINESS_MODEL_METHODOLOGY.md)
+- [Feature Coverage Matrix](docs/FEATURE_COVERAGE.md)
+
+## Disclaimer
+
+Financial estimates, equipment quotes, and AI-generated narratives are advisory planning aids. Borrowers should confirm supplier GST quotations, statutory licensing requirements, and final loan/subsidy terms with their lending bank branch.

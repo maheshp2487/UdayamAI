@@ -1,349 +1,347 @@
-import { GoogleGenAI } from '@google/genai';
-import { AgentInput, AgentResult, AgentStep, MarketInsights, RiskScore, StatutoryLicense } from './types';
-import { computeFinancialEngine, matchSchemes, applyGuardrailsAndVerification } from './tools';
-import { synthesizeMsmeTradeIntelligence } from './tradeSynthesizer';
+import { generateStructuredJson } from '@/lib/ai/client';
+import { FinancialCalculator } from '@/lib/financial/financial-plan';
+import {
+  MarketAnalysisSchema,
+  StrategySynthesisSchema,
+  TechnicalEstimateSchema,
+  type AgentInput,
+  type AgentResult,
+  type AgentStep,
+  type AgentStreamEvent,
+} from './types';
+import {
+  computeFinancialEngine,
+  computeViabilityScore,
+  matchSchemes,
+  runGuardrailAudit,
+} from './tools';
 
-export async function runVentureAgent(input: AgentInput): Promise<AgentResult> {
+function languageLabel(lang: AgentInput['language']): string {
+  if (lang === 'hi') return 'Simple everyday Hindi (हिन्दी, Devanagari script)';
+  if (lang === 'ta') return 'Simple everyday Tamil (தமிழ், Tamil script)';
+  return 'Clear, plain, professional English';
+}
+
+export async function runVentureAgent(
+  input: AgentInput,
+  onEvent?: (event: AgentStreamEvent) => void
+): Promise<AgentResult> {
   const steps: AgentStep[] = [];
-  const apiKey = process.env.GOOGLE_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
-  let ai: GoogleGenAI | null = null;
-  if (apiKey) {
-    ai = new GoogleGenAI({ apiKey });
-  }
+  const langDesc = languageLabel(input.language);
+  const displayName = input.businessName?.trim() || input.idea.trim();
 
-  // -------------------------------------------------------------
-  // Dynamic Trade Decomposition: 100% tailored to ANY raw idea
-  // -------------------------------------------------------------
-  const tradeBaseline = synthesizeMsmeTradeIntelligence(input);
+  const emitStepStart = (step: AgentStep) => {
+    steps.push(step);
+    onEvent?.({ type: 'step_start', step: { ...step } });
+  };
 
-  // -------------------------------------------------------------
-  // Step 1: Market Intelligence & Demand Decomposition
-  // -------------------------------------------------------------
-  const step1Start = Date.now();
-  steps.push({
+  const emitStepComplete = (
+    step: AgentStep,
+    updates: Partial<Pick<AgentStep, 'outputSummary'>>
+  ) => {
+    step.status = 'completed';
+    Object.assign(step, updates);
+    onEvent?.({ type: 'step_complete', step: { ...step } });
+  };
+
+  // ──────────────────────────────────────────────────────────────
+  // Agent 1: Hyper-Local Market & Catchment Intelligence Agent
+  // ──────────────────────────────────────────────────────────────
+  const step1: AgentStep = {
     id: 'step-1',
-    title: 'Market Catchment & Local Demand Decomposition',
+    title: 'Market Catchment & Demand Intelligence Agent',
     tool: 'MARKET_ANALYSIS',
     status: 'running',
-    thought: `Analyzing demographic catchment, footfall density, and local supply chain for "${input.idea}" in ${input.location}...`,
+    thought: `Evaluating local demand, customer radius, competition, and pricing power for "${input.idea}" in ${input.location}...`,
+  };
+  emitStepStart(step1);
+
+  const marketCall = await generateStructuredJson({
+    systemInstruction: `You are Agent 1 (Hyper-Local Market Intelligence Specialist) for UdayamAI, an Indian MSME credit advisory platform.
+Analyze the specific proposed business strictly for the given Indian district/state, rural/urban setting, premises, and scale.
+Never return generic boilerplate. Every sentence must name specifics relevant to the exact business and location.
+Write descriptive prose fields in ${langDesc}. Keep enum keys exact English strings ("Low" | "Moderate" | "High").`,
+    prompt: `Analyze this proposed grassroots enterprise:
+- Business Idea: "${input.idea}"
+- Location: "${input.location}" (${input.areaType})
+- Premises Type: "${input.premisesType}"
+- Planned Scale: "${input.businessScale}"
+- Available Personal Savings (Margin): ₹${input.budget.toLocaleString('en-IN')}
+- Entrepreneur Category: ${input.entrepreneurCategory}
+- Experience Level: ${input.experienceLevel}
+
+Return strict JSON matching this exact schema (do NOT invent a fictional business name):
+{
+  "sectorCategory": "e.g. Food & Beverages, Dairy & Livestock, Textiles, Manufacturing, Services",
+  "targetAudience": "Specific local buyer segments",
+  "marketReach": {
+    "immediateRadiusKm": number (1-25),
+    "extendedRadiusKm": number (2-60),
+    "estimatedHouseholds": "Realistic catchment estimate e.g. '4,500–7,000 households & daily commuters'",
+    "distributionChannels": ["channel 1", "channel 2", "channel 3"]
+  },
+  "demandDrivers": ["specific driver 1", "specific driver 2", "specific driver 3"],
+  "competitiveSaturation": "Low" | "Moderate" | "High",
+  "competitorInsights": "Realistic assessment of existing local competitors and gaps",
+  "regionalAdvantage": "Specific supply chain, climate, transport, or cultural advantage of the location",
+  "pricingStrategy": {
+    "suggestedRange": "e.g. '₹40 – ₹120 per order'",
+    "entryPrice": "e.g. '₹40'",
+    "premiumPrice": "e.g. '₹120'",
+    "reasoning": "Why this pricing fits local purchasing power"
+  },
+  "criticalRisks": ["risk 1", "risk 2", "risk 3"],
+  "mitigationStrategies": ["mitigation 1", "mitigation 2", "mitigation 3"],
+  "viabilityBreakdown": {
+    "marketDemand": number (0-100 honest score),
+    "competition": number (0-100 higher means LESS saturated/better opportunity),
+    "operationalFit": number (0-100 honest fit given experience & premises),
+    "localFit": number (0-100 honest fit for this location)
+  }
+}`,
+    schema: MarketAnalysisSchema,
+    temperature: 0.3,
+    maxOutputTokens: 2500,
   });
 
-  let marketData: MarketInsights = {
-    targetAudience: tradeBaseline.targetAudience,
-    demandDrivers: tradeBaseline.demandDrivers,
-    competitiveSaturation: tradeBaseline.competitiveSaturation,
-    competitorInsights: tradeBaseline.competitorInsights,
-    regionalAdvantage: tradeBaseline.regionalAdvantage,
-    criticalRisks: [
-      `Wholesale raw material price changes during off-season.`,
-      `Initial 30-day working capital cushion during shop setup.`,
-      `Maintaining consistent product quality and shop hygiene.`
-    ],
-    mitigationStrategies: [
-      `Form direct supply relationships with 2+ local wholesale vendors.`,
-      `Keep a 45-day cash reserve buffer from the working capital loan.`,
-      `Secure clear rental agreement or local trade permit.`
-    ]
-  };
+  const marketData = marketCall.data;
+  emitStepComplete(step1, {
+    outputSummary: `${marketData.sectorCategory} • ${marketData.competitiveSaturation} competition • ${marketData.marketReach.immediateRadiusKm}–${marketData.marketReach.extendedRadiusKm} km reach`,
+  });
 
-  let swotData = {
-    strengths: tradeBaseline.swot.strengths,
-    weaknesses: tradeBaseline.swot.weaknesses,
-    opportunities: tradeBaseline.swot.opportunities,
-    threats: tradeBaseline.swot.threats,
-  };
-
-  let timelineData = {
-    setupTimeDays: tradeBaseline.setupTimeDays,
-    timeToFirstSaleDays: tradeBaseline.timeToFirstSaleDays,
-    operationalBreakEvenDays: tradeBaseline.operationalBreakEvenDays,
-  };
-
-  let dynamicData = {
-    ventureName: tradeBaseline.ventureName,
-    itemUnitName: tradeBaseline.itemUnitName,
-    unitSellingPrice: tradeBaseline.unitSellingPrice,
-    unitVariableCost: tradeBaseline.unitVariableCost,
-    estimatedDailyUnits: tradeBaseline.estimatedDailyUnits,
-    estimatedCapex: tradeBaseline.estimatedCapex,
-    monthlyRawMaterials: tradeBaseline.monthlyRawMaterials,
-    monthlyLaborRentUtilities: tradeBaseline.monthlyLaborRentUtilities,
-    capexBreakdown: tradeBaseline.capexBreakdown,
-    opexBreakdown: tradeBaseline.opexBreakdown,
-    licenses: tradeBaseline.licenses,
-    milestones: tradeBaseline.milestones,
-  };
-
-  if (ai) {
-    const prompt = `
-You are the Lead Business & Bank Loan Guide for UdayamAI (India).
-A grassroots entrepreneur (rural/semi-urban India) comes with a raw business idea and starting savings:
-- Raw Business Idea: "${input.idea}"
-- Target Location: "${input.location}"
-- Available Starting Equity: ₹${input.budget}
-- Business Scale: "${input.businessScale || 'Standard Small Commercial Unit'}"
-- Premises Type: "${input.premisesType || 'Rented Commercial Space'}"
-- Category: "${input.entrepreneurCategory || 'General'}"
-- Area: "${input.areaType || 'Rural'}"
-- Output Language Preference: "${input.language === 'hi' ? 'Hindi (हिन्दी)' : input.language === 'ta' ? 'Tamil (தமிழ்)' : 'English'}"
-
-Generate a 100% SPECIFIC, realistic, authentic business plan in STRICT JSON format (no markdown, no backticks).
-Tailor every single item, tool, and expense specifically to "${input.idea}". Do NOT give generic answers!
-${input.language === 'hi' ? 'IMPORTANT: Return SWOT bullet points, milestones, and license descriptions in simple everyday Hindi (हिन्दी) so a rural borrower can understand easily.' : input.language === 'ta' ? 'IMPORTANT: Return SWOT bullet points, milestones, and license descriptions in simple everyday Tamil (தமிழ்).' : ''}
-
-JSON SCHEMA:
-{
-  "ventureName": "Catchy realistic commercial trade name",
-  "itemUnitName": "Single unit sold (e.g. 'Plate of Dosa', 'Kg of Oyster Mushrooms', 'Stitched Kurti', 'Glass of Cane Juice')",
-  "unitSellingPrice": number (Realistic retail selling price in INR),
-  "unitVariableCost": number (Realistic raw material cost to make that single unit in INR),
-  "estimatedDailyUnits": number (Realistic units sold per day for this scale, e.g. 60-300),
-  "estimatedCapex": number (Total realistic machinery + setup cost in INR),
-  "monthlyRawMaterials": number (Monthly raw stock/ingredient cost in INR),
-  "monthlyLaborRentUtilities": number (Total fixed monthly rent, power/fuel, helper wages in INR),
-  "setupTimeDays": number (Days needed to buy machines and set up shop, e.g. 25-40),
-  "timeToFirstSaleDays": number (Days until first customer purchase, e.g. 35-50),
-  "capexBreakdown": [
-    { "item": "Specific machinery/tool name", "specification": "Technical capacity / size", "amount": number in INR }
-  ],
-  "opexBreakdown": [
-    { "item": "Specific monthly expense (e.g. Cooking Gas & Power, Raw Grains, Helper wage)", "amount": number in INR }
-  ],
-  "swot": {
-    "strengths": ["Clear strength 1", "Clear strength 2", "Clear strength 3"],
-    "weaknesses": ["Clear operational weakness 1", "Clear weakness 2", "Clear weakness 3"],
-    "opportunities": ["Growth opportunity 1", "Opportunity 2", "Opportunity 3"],
-    "threats": ["Local risk/threat 1", "Threat 2", "Threat 3"]
-  },
-  "licenses": [
-    { "name": "Exact license name", "authority": "Issuing government body", "timelineDays": number, "criticality": "Mandatory before opening" | "Within 30 days of launch" | "Recommended for scaling" }
-  ],
-  "milestones": [
-    { "phase": "Month 1", "title": "Setup & Procurement", "target": "Specific activities for this exact business" },
-    { "phase": "Month 2", "title": "Launch & First Customers", "target": "Specific activities for this exact business" },
-    { "phase": "Month 3-6", "title": "Regular Profit & Breakeven", "target": "Specific activities for this exact business" },
-    { "phase": "Month 7-12", "title": "Growth & Loan Repayment", "target": "Specific activities for this exact business" }
-  ],
-  "targetAudience": "Specific customer demographic in this location",
-  "demandDrivers": ["Demand driver 1", "Demand driver 2", "Demand driver 3"],
-  "competitiveSaturation": "Low" | "Moderate" | "High",
-  "competitorInsights": "Analysis of existing local competitors in this trade",
-  "regionalAdvantage": "Specific regional factor or local advantage"
-}
-`;
-
-    // Multi-model failover protection (3.6 -> 2.5 -> 2.0)
-    const modelsToTry = ['gemini-3.6-flash', 'gemini-2.5-flash', 'gemini-2.0-flash'];
-    for (const modelName of modelsToTry) {
-      try {
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents: prompt,
-          config: {
-            temperature: 0.3,
-            responseMimeType: 'application/json',
-          }
-        });
-
-        if (response.text) {
-          const parsed = JSON.parse(response.text);
-          if (parsed.ventureName && parsed.capexBreakdown?.length > 0) {
-            dynamicData = {
-              ventureName: parsed.ventureName,
-              itemUnitName: parsed.itemUnitName || dynamicData.itemUnitName,
-              unitSellingPrice: Number(parsed.unitSellingPrice) || dynamicData.unitSellingPrice,
-              unitVariableCost: Number(parsed.unitVariableCost) || dynamicData.unitVariableCost,
-              estimatedDailyUnits: Number(parsed.estimatedDailyUnits) || dynamicData.estimatedDailyUnits,
-              estimatedCapex: Number(parsed.estimatedCapex) || dynamicData.estimatedCapex,
-              monthlyRawMaterials: Number(parsed.monthlyRawMaterials) || dynamicData.monthlyRawMaterials,
-              monthlyLaborRentUtilities: Number(parsed.monthlyLaborRentUtilities) || dynamicData.monthlyLaborRentUtilities,
-              capexBreakdown: parsed.capexBreakdown.map((c: any) => ({
-                item: String(c.item),
-                specification: String(c.specification || 'Commercial grade'),
-                amount: Math.max(1000, Number(c.amount) || 10000)
-              })),
-              opexBreakdown: (parsed.opexBreakdown || dynamicData.opexBreakdown).map((o: any) => ({
-                item: String(o.item),
-                amount: Math.max(1000, Number(o.amount) || 5000)
-              })),
-              licenses: parsed.licenses || dynamicData.licenses,
-              milestones: parsed.milestones || dynamicData.milestones
-            };
-
-            if (parsed.swot?.strengths?.length) {
-              swotData = {
-                strengths: parsed.swot.strengths,
-                weaknesses: parsed.swot.weaknesses || swotData.weaknesses,
-                opportunities: parsed.swot.opportunities || swotData.opportunities,
-                threats: parsed.swot.threats || swotData.threats,
-              };
-            }
-
-            if (parsed.setupTimeDays) {
-              timelineData = {
-                setupTimeDays: Number(parsed.setupTimeDays) || 30,
-                timeToFirstSaleDays: Number(parsed.timeToFirstSaleDays) || 45,
-                operationalBreakEvenDays: Math.round(Number(parsed.setupTimeDays || 30) * 1.8),
-              };
-            }
-
-            if (parsed.targetAudience) {
-              marketData = {
-                targetAudience: parsed.targetAudience,
-                demandDrivers: parsed.demandDrivers || marketData.demandDrivers,
-                competitiveSaturation: parsed.competitiveSaturation || 'Moderate',
-                competitorInsights: parsed.competitorInsights || marketData.competitorInsights,
-                regionalAdvantage: parsed.regionalAdvantage || marketData.regionalAdvantage,
-                criticalRisks: marketData.criticalRisks,
-                mitigationStrategies: marketData.mitigationStrategies,
-              };
-            }
-
-            break; // Success! Exit model retry loop
-          }
-        }
-      } catch (err) {
-        console.warn(`Gemini model ${modelName} notice:`, err);
-      }
-    }
-  }
-
-  steps[0].status = 'completed';
-  steps[0].durationMs = Date.now() - step1Start;
-  steps[0].outputSummary = `Decomposed localized customer catchment in ${input.location} with ${marketData.competitiveSaturation} saturation.`;
-
-  // -------------------------------------------------------------
-  // Step 2: Unit Economics & Cashflow Engine
-  // -------------------------------------------------------------
-  const step2Start = Date.now();
-  steps.push({
+  // ──────────────────────────────────────────────────────────────
+  // Agent 2: Technical Equipment, OpEx & Licensing Agent
+  // ──────────────────────────────────────────────────────────────
+  const step2: AgentStep = {
     id: 'step-2',
-    title: 'Machine Setup & Daily Profit Calculations',
+    title: 'Machinery, Unit Economics & Licensing Agent',
     tool: 'UNIT_ECONOMICS',
     status: 'running',
-    thought: `Computing machinery capex, daily sales target for ${dynamicData.itemUnitName}, and break-even units...`,
+    thought: `Estimating itemized commercial equipment quotes, unit pricing, monthly fixed overheads, and statutory licenses for "${displayName}"...`,
+  };
+  emitStepStart(step2);
+
+  const isSpecial = input.entrepreneurCategory !== 'General';
+  const marginPct = isSpecial ? 0.05 : 0.1;
+  const maxSuggestedCapex = Math.round(input.budget / marginPct);
+  const scaleGuidance =
+    input.businessScale === 'Micro / Mobile Kiosk'
+      ? `Target realistic total CapEx between ₹60,000 and ₹${Math.min(350_000, Math.max(120_000, maxSuggestedCapex)).toLocaleString('en-IN')}.`
+      : input.businessScale === 'Expanded Facility / Production Plant'
+      ? `Target realistic total CapEx between ₹4,50,000 and ₹${Math.min(3_500_000, Math.max(600_000, maxSuggestedCapex)).toLocaleString('en-IN')}.`
+      : `Target realistic total CapEx between ₹1,50,000 and ₹${Math.min(1_200_000, Math.max(250_000, maxSuggestedCapex)).toLocaleString('en-IN')}.`;
+
+  const techCall = await generateStructuredJson({
+    systemInstruction: `You are Agent 2 (Technical Project Engineer & MSME Cost Estimator) for Indian banks (SBI, Mudra, PMEGP).
+Estimate realistic Indian market prices (INR) for the exact machinery, tools, fixtures, unit selling price, variable unit raw-material cost, daily sales volume, monthly FIXED operating expenses, and mandatory Indian licenses.
+CRITICAL ACCOUNTING RULE: Do NOT include raw materials or per-unit consumables inside "opexFixedBreakdown" — only fixed monthly overheads (rent, base wages, base power/water/telecom, routine maintenance). Note that if premisesType is "Owned Land / House Front", monthly rent should be 0 (omit rent line).
+Write descriptive prose fields in ${langDesc}. Keep license criticality enum values exact English strings.`,
+    prompt: `Prepare the technical cost & licensing schedule for:
+- Business Title: "${displayName}"
+- Business Idea: "${input.idea}"
+- Location: "${input.location}" (${input.areaType})
+- Premises: "${input.premisesType}"
+- Scale: "${input.businessScale}"
+- Available Personal Savings (Margin): ₹${input.budget.toLocaleString('en-IN')} (statutory margin ${isSpecial ? '5%' : '10%'})
+- Pricing Context from Market Agent: ${marketData.pricingStrategy.suggestedRange} (${marketData.pricingStrategy.reasoning})
+- Capital Calibration: ${scaleGuidance}
+
+Ensure unitSellingPrice is strictly realistic and covers unitVariableCost + fixed overheads at conservative, bank-underwriter daily volume.
+REALISM CHECK: A realistic small micro-enterprise typically achieves monthly revenue of roughly 0.25x to 1.2x of total CapEx and a steady-state DSCR between 1.3x and 4.5x. Avoid overly optimistic unit volumes; include owner/operator labor or realistic helper wages, electricity, and commercial rent (when rented).
+Return strict JSON matching this exact schema:
+{
+  "itemUnitName": "Single revenue unit (e.g. 'Plate of Masala Dosa', 'Litre of A2 Milk', 'Stitched Garment', 'Repair Job')",
+  "unitSellingPrice": number (INR retail price per single unit),
+  "unitVariableCost": number (INR direct raw materials + packaging per single unit),
+  "estimatedDailyUnits": integer (realistic average daily units sold once stabilized),
+  "operatingDaysPerMonth": integer (typically 25 to 28),
+  "setupTimeDays": integer (realistic procurement & fit-out days),
+  "timeToFirstSaleDays": integer (>= setupTimeDays),
+  "capexBreakdown": [
+    { "item": "Specific machine/asset", "specification": "Capacity / grade / model spec", "amount": number in INR }
+  ] (4 to 8 realistic items summing to the target project cost),
+  "opexFixedBreakdown": [
+    { "item": "Fixed monthly expense (excluding raw materials)", "amount": number in INR }
+  ] (2 to 6 items),
+  "rawMaterialNotes": "Concise note listing what comprises unitVariableCost",
+  "licenses": [
+    {
+      "name": "Exact Indian registration/license name",
+      "authority": "Issuing authority",
+      "timelineDays": integer,
+      "criticality": "Mandatory before opening" | "Within 30 days of launch" | "Recommended for scaling"
+    }
+  ] (3 to 6 relevant licenses)
+}`,
+    schema: TechnicalEstimateSchema,
+    temperature: 0.2,
+    maxOutputTokens: 2500,
   });
 
-  const rawEconomics = computeFinancialEngine(input, {
-    estimatedCapex: dynamicData.estimatedCapex,
-    monthlyRawMaterials: dynamicData.monthlyRawMaterials,
-    monthlyLaborRentUtilities: dynamicData.monthlyLaborRentUtilities,
-    estimatedMonthlyUnits: dynamicData.estimatedDailyUnits * 26,
-    unitSellingPrice: dynamicData.unitSellingPrice,
-    unitVariableCost: dynamicData.unitVariableCost,
-    itemUnitName: dynamicData.itemUnitName,
-    capexBreakdown: dynamicData.capexBreakdown,
-    opexBreakdown: dynamicData.opexBreakdown,
+  const technicalData = techCall.data;
+  emitStepComplete(step2, {
+    outputSummary: `${technicalData.capexBreakdown.length} equipment quotes • ₹${technicalData.unitSellingPrice}/${technicalData.itemUnitName} • ${technicalData.licenses.length} licenses`,
   });
 
-  steps[1].status = 'completed';
-  steps[1].durationMs = Date.now() - step2Start;
-  steps[1].outputSummary = `Total Setup Cost: ₹${(rawEconomics.capex / 100000).toFixed(2)} Lakhs. Daily break-even: ${rawEconomics.dailyBreakEvenTarget} ${rawEconomics.itemUnitName}s/day.`;
-
-  // -------------------------------------------------------------
-  // Step 3: Concessional Scheme Matcher
-  // -------------------------------------------------------------
-  const step3Start = Date.now();
-  steps.push({
+  // ──────────────────────────────────────────────────────────────
+  // Deterministic Step 3: Financial Structuring & Concessional Engine
+  // ──────────────────────────────────────────────────────────────
+  const step3: AgentStep = {
     id: 'step-3',
-    title: 'Government Scheme & Subsidy Optimizer',
-    tool: 'SCHEME_OPTIMIZER',
+    title: 'Deterministic Financial & Scheme Structuring Engine',
+    tool: 'FINANCIAL_ENGINE',
     status: 'running',
-    thought: `Allocating PMEGP, Mudra, and PM SVANidhi subsidy for ${input.areaType || 'Rural'} enterprise...`,
+    thought: 'Reconciling CapEx, statutory margin, bank loan EMI, DSCR, break-even volume, PMEGP/Mudra/SVANidhi/CGTMSE routing, and 10/90 concessional schedule...',
+  };
+  emitStepStart(step3);
+
+  const economics = computeFinancialEngine(input, technicalData, {
+    tenureYears: 5,
+    interestRate: 9.5,
+  });
+  const schemes = matchSchemes(input, economics.capex);
+  const concessionalPlan = FinancialCalculator.calculateConcessionalPlan(input.budget);
+  const topScheme = schemes[0];
+
+  emitStepComplete(step3, {
+    outputSummary: `CapEx ₹${(economics.capex / 100_000).toFixed(2)}L • True DSCR ${economics.dscr}x (${economics.dscrStatus}) • ${topScheme.code} ${topScheme.subsidyPercent}%`,
   });
 
-  const matchedSchemes = matchSchemes(input, rawEconomics.capex);
-
-  steps[2].status = 'completed';
-  steps[2].durationMs = Date.now() - step3Start;
-  const topScheme = matchedSchemes[0];
-  steps[2].outputSummary = `Allocated ${topScheme.name} (${topScheme.subsidyPercent}% free government grant of ₹${(topScheme.subsidyAmount / 100000).toFixed(2)} Lakhs).`;
-
-  // -------------------------------------------------------------
-  // Step 4: Guardrail Validation
-  // -------------------------------------------------------------
-  const step4Start = Date.now();
-  steps.push({
+  // ──────────────────────────────────────────────────────────────
+  // Deterministic Step 4: Guardrail & Solvency Audit
+  // ──────────────────────────────────────────────────────────────
+  const step4: AgentStep = {
     id: 'step-4',
-    title: 'Bank Loan Safety & Approval Audit',
+    title: 'Bank Underwriting Guardrail & Consistency Audit',
     tool: 'GUARDRAIL_VALIDATION',
     status: 'running',
-    thought: `Auditing Bank Loan Safety Score (DSCR) to ensure quick loan sanction...`,
+    thought: 'Auditing Means of Finance balance (100%), margin adequacy, gross contribution, and true DSCR threshold (≥ 1.25x)...',
+  };
+  emitStepStart(step4);
+
+  const viabilityScore = computeViabilityScore(marketData, economics);
+  const { risks, verdict } = runGuardrailAudit(economics, marketData, technicalData, viabilityScore);
+
+  const setupDays = technicalData.setupTimeDays;
+  const firstSaleDays = Math.max(technicalData.timeToFirstSaleDays, setupDays);
+  const operationalBreakEvenDays =
+    economics.dailyBreakEvenTarget !== null && economics.dailySalesTarget > 0
+      ? Math.max(
+          firstSaleDays + 7,
+          Math.round(
+            firstSaleDays +
+              30 * Math.min(3, economics.dailyBreakEvenTarget / economics.dailySalesTarget)
+          )
+        )
+      : null;
+
+  emitStepComplete(step4, {
+    outputSummary: verdict.passed
+      ? `All underwriting guardrails passed (DSCR ${economics.dscr}x, 0 margin shortfall).`
+      : `${verdict.warnings.length} underwriting alert(s) flagged transparently for borrower review.`,
   });
 
-  const initialRisks: RiskScore = {
-    marketRisk: marketData.competitiveSaturation === 'High' ? 38 : 22,
-    financialRisk: rawEconomics.dscr < 1.4 ? 35 : 18,
-    executionRisk: 25,
-    regulatoryRisk: 15,
-    overallReadiness: 88,
-  };
-
-  const { validatedEconomics, validatedSchemes, validatedRisks, adjustments } = 
-    applyGuardrailsAndVerification(rawEconomics, matchedSchemes, initialRisks);
-
-  steps[3].status = 'completed';
-  steps[3].durationMs = Date.now() - step4Start;
-  steps[3].outputSummary = `Verified Bank Loan Safety Score of ${validatedEconomics.dscr}x (well above minimum bank requirement of 1.25x).`;
-
-  // -------------------------------------------------------------
-  // Step 5: Strategy Synthesis & Plain-Language Summary
-  // -------------------------------------------------------------
-  const step5Start = Date.now();
-  steps.push({
+  // ──────────────────────────────────────────────────────────────
+  // Agent 3: Executive Synthesis, SWOT & 90-Day Roadmap Agent
+  // ──────────────────────────────────────────────────────────────
+  const step5: AgentStep = {
     id: 'step-5',
-    title: 'Final Bank-Ready Business Plan Formulation',
+    title: 'Strategy, SWOT & Bank-Ready DPR Synthesis Agent',
     tool: 'STRATEGY_SYNTHESIS',
     status: 'running',
-    thought: `Synthesizing bank project report, machine schedule, SWOT analysis, and launch timeline...`,
+    thought: 'Synthesizing plain-language executive summary, trade-specific SWOT analysis, 4-phase launch milestones, and branch interview guidance from verified figures...',
+  };
+  emitStepStart(step5);
+
+  const synthCall = await generateStructuredJson({
+    systemInstruction: `You are Agent 3 (Senior MSME Credit Underwriter & Strategy Communicator) for UdayamAI.
+Synthesize the verified financial figures, market insights, and underwriting audit into a crystal-clear, honest, bank-ready executive summary, SWOT analysis, 4-phase roadmap, and loan-officer interview talking points.
+STRICT ACCURACY RULE: Never invent or alter any ₹ amount, percentage, DSCR, EMI, or license. Quote the EXACT verified numbers provided below. If the audit flagged warnings (e.g., DSCR < 1.25x or margin shortfall), mention them honestly and constructively — never falsely claim "bank approved" when DSCR < 1.25x.
+Write ALL output text in ${langDesc}.`,
+    prompt: `Verified Project Facts (DO NOT alter these numbers):
+- Business Title: ${displayName}
+- Location: ${input.location} (${input.areaType}, ${input.premisesType}, ${input.businessScale})
+- Category: ${input.entrepreneurCategory} | Experience: ${input.experienceLevel}
+- Total Project Cost (CapEx): ₹${economics.capex.toLocaleString('en-IN')}
+- Borrower Own Margin (${economics.statutoryMarginPct}%): ₹${economics.marginEquity.toLocaleString('en-IN')} (Savings provided: ₹${input.budget.toLocaleString('en-IN')}, Shortfall: ₹${economics.marginShortfall.toLocaleString('en-IN')})
+- Initial Bank Term Loan: ₹${economics.loanAmount.toLocaleString('en-IN')} (${economics.tenureYears} yrs @ ${economics.interestRate}% p.a.)
+- Monthly Bank EMI: ₹${economics.monthlyEmi.toLocaleString('en-IN')}
+- Primary Subsidy Scheme: ${topScheme.name} (${topScheme.subsidyPercent}% back-ended subsidy = ₹${topScheme.subsidyAmount.toLocaleString('en-IN')})
+- Revenue Unit: ${economics.itemUnitName} | Selling ₹${economics.unitPrice} vs Variable Cost ₹${economics.unitCost} (${economics.grossMarginPercent}% gross margin)
+- Planned Sales: ${economics.dailySalesTarget}/day → Monthly Revenue ₹${economics.monthlyRevenue.toLocaleString('en-IN')}
+- Monthly Total OpEx: ₹${economics.monthlyOpex.toLocaleString('en-IN')} (Fixed ₹${economics.fixedOpex.toLocaleString('en-IN')} + Variable ₹${economics.variableOpex.toLocaleString('en-IN')})
+- Monthly Net Profit (after EMI): ₹${economics.netMonthlyProfit.toLocaleString('en-IN')}
+- Daily Break-Even Units: ${economics.dailyBreakEvenTarget ?? 'Infeasible (price <= cost)'}
+- True DSCR: ${economics.dscr}x (${economics.dscrStatus})
+- Annual ROI: ${economics.annualRoiPercent}% | Payback: ${economics.paybackPeriodMonths ?? 'N/A'} months
+- Viability Score: ${viabilityScore.total}/100 (${viabilityScore.label})
+- Market Saturation: ${marketData.competitiveSaturation} | Regional Advantage: ${marketData.regionalAdvantage}
+- Critical Market Risks: ${marketData.criticalRisks.join('; ')}
+- Underwriting Warnings: ${verdict.warnings.length > 0 ? verdict.warnings.join('; ') : 'None'}
+
+Return strict JSON matching this exact schema:
+{
+  "executiveSummary": "2 short plain-language paragraphs summarizing cost, financing, subsidy, monthly profit, DSCR, and honest viability verdict using exact numbers above.",
+  "swot": {
+    "strengths": ["3 specific strengths grounded in this business and location"],
+    "weaknesses": ["3 honest operational weaknesses or financial constraints"],
+    "opportunities": ["3 concrete local growth opportunities"],
+    "threats": ["3 specific market/supply/regulatory threats"]
+  },
+  "suggestedMilestones": [
+    { "phase": "Month 1", "title": "...", "target": "..." },
+    { "phase": "Month 2", "title": "...", "target": "..." },
+    { "phase": "Month 3-6", "title": "...", "target": "..." },
+    { "phase": "Month 7-12", "title": "...", "target": "..." }
+  ],
+  "bankOfficerNotes": ["2-4 crisp talking points the entrepreneur should share with the bank branch manager"]
+}`,
+    schema: StrategySynthesisSchema,
+    temperature: 0.3,
+    maxOutputTokens: 2500,
   });
 
-  // Calculate annual ROI % and Payback
-  const netMonthlyProfit = Math.max(1000, validatedEconomics.monthlyRevenue - validatedEconomics.monthlyOpex - validatedEconomics.monthlyEmi);
-  const annualNetCashflow = netMonthlyProfit * 12;
-  const annualRoiPercent = Math.min(180, Math.max(18, Math.round((annualNetCashflow / Math.max(1, validatedEconomics.capex)) * 100)));
-  const paybackMonths = Math.min(60, Math.max(6, Math.round((validatedEconomics.capex / Math.max(1, annualNetCashflow)) * 12)));
+  const synthesis = synthCall.data;
+  emitStepComplete(step5, {
+    outputSummary: `Synthesized executive DPR, 4-quadrant SWOT, 4 milestones, and ${synthesis.bankOfficerNotes.length} banker talking points.`,
+  });
 
-  // Simple, empowering, plain-language executive summary (No intimidating jargon!)
-  let executiveSummary = `Official Bank-Ready Business Plan for ${dynamicData.ventureName} in ${input.location}. To set up this business, the total cost is ₹${(validatedEconomics.capex / 100000).toFixed(2)} Lakhs. You only need to put ₹${(validatedEconomics.marginEquity / 100000).toFixed(2)} Lakhs from your own savings, while the bank provides a loan of ₹${(validatedEconomics.loanAmount / 100000).toFixed(2)} Lakhs. Under ${topScheme.name}, you are entitled to a ₹${(topScheme.subsidyAmount / 100000).toFixed(2)} Lakhs free government grant that you never have to repay. With an estimated take-home profit of ₹${netMonthlyProfit.toLocaleString('en-IN')} per month and a strong Bank Loan Safety Score of ${validatedEconomics.dscr}x, this business easily covers the monthly bank EMI of ₹${validatedEconomics.monthlyEmi.toLocaleString('en-IN')} and provides steady, profitable income for your family.`;
-
-  if (input.language === 'hi') {
-    executiveSummary = `${input.location} में ${dynamicData.ventureName} के लिए बैंक-स्वीकृत आधिकारिक बिजनेस प्लान। इस काम को शुरू करने की कुल लागत ₹${(validatedEconomics.capex / 100000).toFixed(2)} लाख है। इसमें आपको अपनी जेब से केवल ₹${(validatedEconomics.marginEquity / 100000).toFixed(2)} लाख लगाने होंगे, बाकी ₹${(validatedEconomics.loanAmount / 100000).toFixed(2)} लाख का बैंक लोन मिलेगा। साथ ही ${topScheme.name} के तहत आपको ₹${(topScheme.subsidyAmount / 100000).toFixed(2)} लाख की मुफ्त सरकारी सब्सिडी (अनुदान) मिलेगी जिसे कभी वापस नहीं करना है। हर महीने ₹${netMonthlyProfit.toLocaleString('en-IN')} के शुद्ध मुनाफे और ${validatedEconomics.dscr}x के सुरक्षित बैंक स्कोर के साथ, यह दुकान ₹${validatedEconomics.monthlyEmi.toLocaleString('en-IN')} की मासिक बैंक किस्त (EMI) आसानी से चुकाती है और आपके परिवार के लिए पक्की कमाई बनाती है।`;
-  } else if (input.language === 'ta') {
-    executiveSummary = `${input.location} பகுதியில் ${dynamicData.ventureName} தொடங்குவதற்கான முழுமையான வங்கி கடன் தொழில் திட்டம். இத்தொழிலின் மொத்த திட்டச் செலவு ₹${(validatedEconomics.capex / 100000).toFixed(2)} லட்சம். உங்கள் சொந்த முதலீடு வெறும் ₹${(validatedEconomics.marginEquity / 100000).toFixed(2)} லட்சம் மட்டுமே, மீதமுள்ள ₹${(validatedEconomics.loanAmount / 100000).toFixed(2)} லட்சம் வங்கி கடனாகக் கிடைக்கும். மேலும் ${topScheme.name} திட்டத்தின் மூலம் ₹${(topScheme.subsidyAmount / 100000).toFixed(2)} லட்சம் இலவச அரசு மானியம் (திரும்பச் செலுத்தத் தேவையில்லை) வழங்கப்படுகிறது. மாதம் சுமார் ₹${netMonthlyProfit.toLocaleString('en-IN')} நிகர லாபத்துடன், மாத வங்கி தவணை ₹${validatedEconomics.monthlyEmi.toLocaleString('en-IN')} சுலபமாக செலுத்தப்பட்டு குடும்பத்திற்கு நிலையான வருமானம் தரும்.`;
-  }
-
-  steps[4].status = 'completed';
-  steps[4].durationMs = Date.now() - step5Start;
-  steps[4].outputSummary = `Formulated bank-ready project plan with machinery schedule, SWOT analysis, and ${annualRoiPercent}% estimated annual ROI.`;
-
-  return {
-    ventureName: dynamicData.ventureName,
-    executiveSummary,
-    market: marketData,
-    economics: validatedEconomics,
-    schemes: validatedSchemes,
-    licenses: dynamicData.licenses,
-    risks: validatedRisks,
-    swot: swotData,
+  const result: AgentResult = {
+    ventureName: displayName,
+    executiveSummary: synthesis.executiveSummary,
+    bankOfficerNotes: synthesis.bankOfficerNotes,
+    market: {
+      sectorCategory: marketData.sectorCategory,
+      targetAudience: marketData.targetAudience,
+      marketReach: marketData.marketReach,
+      demandDrivers: marketData.demandDrivers,
+      competitiveSaturation: marketData.competitiveSaturation,
+      competitorInsights: marketData.competitorInsights,
+      regionalAdvantage: marketData.regionalAdvantage,
+      pricingStrategy: marketData.pricingStrategy,
+      criticalRisks: marketData.criticalRisks,
+      mitigationStrategies: marketData.mitigationStrategies,
+    },
+    viabilityScore,
+    economics,
+    schemes,
+    concessionalPlan,
+    licenses: technicalData.licenses,
+    risks,
+    swot: synthesis.swot,
     timelineRoi: {
-      annualRoiPercent,
-      paybackMonths,
-      setupTimeDays: timelineData.setupTimeDays,
-      timeToFirstSaleDays: timelineData.timeToFirstSaleDays,
-      operationalBreakEvenDays: timelineData.operationalBreakEvenDays,
+      annualRoiPercent: economics.annualRoiPercent,
+      paybackMonths: economics.paybackPeriodMonths,
+      setupTimeDays: setupDays,
+      timeToFirstSaleDays: firstSaleDays,
+      operationalBreakEvenDays,
     },
     steps,
-    suggestedMilestones: dynamicData.milestones.map(m => ({
-      phase: m.phase,
-      title: m.title,
-      target: m.target
-    })),
-    guardrailVerdict: {
-      passed: true,
-      adjustmentsMade: adjustments,
-    },
+    suggestedMilestones: synthesis.suggestedMilestones,
+    guardrailVerdict: verdict,
     timestamp: new Date().toISOString(),
   };
-}
 
+  onEvent?.({ type: 'complete', result });
+  return result;
+}

@@ -8,7 +8,7 @@
 // - NITI Aayog India Innovation Index
 // 
 // Note: These are not live-fetched. Replace with a live data 
-// pipeline from data.gov.in and API Setu post-hackathon.
+// pipeline from data.gov.in and API Setu in a future release.
 
 export interface RegionalEcosystem {
   state: string;

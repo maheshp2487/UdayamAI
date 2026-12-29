@@ -15,15 +15,18 @@ Instead, our model outputs a **Journey Readiness Score**, providing actionable, 
 The Journey Readiness Score evaluates an applicant across three independently explainable layers:
 
 ### Layer 1: Entrepreneur Archetype Score (60% Weight)
-This layer assesses the individual's foundational readiness using a 10-factor archetype model. 
-- **Factors Assessed:** Industry experience, management experience, record-keeping habits, business planning, professional advice access, education, family business background, risk tolerance, self-confidence, and staffing plan adequacy.
-- **Scoring Logic:** Each factor is scored on a 0-100 scale and multiplied by a specific weight. 
-- **Weighting Rationale:** Financial factors (like record-keeping) and risk-taking propensity carry the highest weights. This is aligned with recent findings on Indian MSMEs (e.g., the 2025 DOAJ study, n=700), which identify capital management and risk tolerance as primary success drivers for marginalized entrepreneurs.
+This layer assesses the individual's foundational readiness using a 12-factor archetype model across four categories:
+- **Experience & Human Capital (17.0%):** Industry experience, management experience, and formal education/training.
+- **Preparedness & Process (47.3%):** Record-keeping habits, written business planning, access to professional advice, and staffing plan adequacy.
+- **Entrepreneurial Traits (28.4%):** Need for achievement, calculated risk tolerance, and self-confidence.
+- **Background & Support (7.3%):** Family business background and socio-cultural/community support.
+- **Scoring Logic:** Each factor is normalized to a 0–100 scale and multiplied by its AHP global weight (`src/lib/engine/archetypeWeights.ts`).
+- **Weighting Rationale:** Process preparedness and entrepreneurial resilience carry the highest weights, aligning with SME viability literature identifying capital management, planning, and risk propensity as primary drivers for micro-entrepreneurs.
 
 ### Layer 2: Financial Readiness Score (40% Weight)
 This layer evaluates the viability of the applicant's specific project proposal against scheme realities. 
 - **Factors Assessed:** Own contribution adequacy, project cost realism, and eligible vs. recommended financing gaps.
-- **Scoring Logic:** It heavily reuses the deterministic `FinancialCalculator` engine (PS 26091). It measures the "fulfillment ratio" (how much of the requested loan can actually be disbursed under scheme caps) and an EMI-burden proxy. If a project is severely out-of-range for available schemes, this score drops significantly.
+- **Scoring Logic:** It heavily reuses the deterministic `FinancialCalculator` engine (10/90 concessional structuring). It measures the "fulfillment ratio" (how much of the requested loan can actually be disbursed under scheme caps) and an EMI-burden proxy. If a project is severely out-of-range for available schemes, this score drops significantly.
 
 ### Layer 3: Regional Ecosystem Adjustment (±15% Bounded Multiplier)
 The combined score of Layer 1 and Layer 2 is adjusted based on the structural realities of the applicant's geography.
@@ -42,5 +45,7 @@ Before production deployment, this model must undergo calibration via:
 1. **Expert Pairwise Comparison:** Using formal AHP tools with domain experts (e.g., SIDBI officers, grassroots NGO workers) to refine the exact weighting ratios between factors like "Family Business Background" vs. "Record-Keeping Habits".
 2. **Longitudinal Outcome Tracking:** Partnering with nodal agencies to track the 3-year survival rates of applicants scored by UdayamAI, gradually building the very empirical dataset that the field currently lacks.
 
-## References
-*TODO: Insert full citation list here (Lussier 1995, DOAJ 2025 MSME study, etc.)*
+## Basis & Further Reading
+- Saaty, T. L. — Analytic Hierarchy Process (AHP), principal eigenvector method with consistency ratio threshold (`CR < 0.10`).
+- Lussier, R. N. (1995) — Non-financial SME viability variables adapted as literature-informed starting criteria.
+- Regional Ecosystem Index — Representative baseline indicators derived from Udyam MSME density, DPIIT state startup rankings, and NITI Aayog innovation indicators (`src/lib/data/regionalEcosystemIndex.ts`).

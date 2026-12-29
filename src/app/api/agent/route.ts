@@ -1,51 +1,98 @@
 import { NextResponse } from 'next/server';
 import { runVentureAgent } from '@/lib/agent/orchestrator';
-import { AgentInput } from '@/lib/agent/types';
+import { AgentInputSchema, type AgentStreamEvent } from '@/lib/agent/types';
+import { AIServiceError } from '@/lib/ai/client';
+
+export const maxDuration = 120;
 
 export async function POST(req: Request) {
+  let rawBody: unknown;
   try {
-    const body = await req.json();
-    const { 
-      idea, 
-      location, 
-      budget, 
-      businessScale, 
-      premisesType, 
-      experienceLevel, 
-      entrepreneurCategory, 
-      areaType,
-      language,
-    } = body;
+    rawBody = await req.json();
+  } catch {
+    return NextResponse.json(
+      { error: 'Invalid JSON request body.', code: 'INVALID_JSON' },
+      { status: 400 }
+    );
+  }
 
-    if (!idea || !location) {
+  const parsed = AgentInputSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    const firstIssue = parsed.error.issues[0];
+    return NextResponse.json(
+      {
+        error: firstIssue?.message || 'Please check your business plan inputs.',
+        code: 'VALIDATION_ERROR',
+        issues: parsed.error.issues,
+      },
+      { status: 400 }
+    );
+  }
+
+  const url = new URL(req.url);
+  const wantsStream =
+    url.searchParams.get('stream') === '1' ||
+    (req.headers.get('accept') || '').includes('application/x-ndjson');
+
+  if (wantsStream) {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({
+      async start(controller) {
+        const send = (event: AgentStreamEvent) => {
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+        };
+
+        try {
+          await runVentureAgent(parsed.data, send);
+        } catch (error) {
+          if (error instanceof AIServiceError) {
+            send({ type: 'error', code: error.code, message: error.message });
+          } else {
+            console.error('Agent streaming API error:', error);
+            send({
+              type: 'error',
+              code: 'AGENT_ERROR',
+              message:
+                error instanceof Error
+                  ? error.message
+                  : 'Failed to execute project appraisal pipeline.',
+            });
+          }
+        } finally {
+          controller.close();
+        }
+      },
+    });
+
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+      },
+    });
+  }
+
+  try {
+    const result = await runVentureAgent(parsed.data);
+    return NextResponse.json({ success: true, result });
+  } catch (error) {
+    if (error instanceof AIServiceError) {
       return NextResponse.json(
-        { error: 'Please provide both your enterprise idea and location.' },
-        { status: 400 }
+        { error: error.message, code: error.code },
+        { status: error.status }
       );
     }
-
-    const input: AgentInput = {
-      idea: String(idea).trim(),
-      location: String(location).trim(),
-      budget: Math.max(10000, Number(budget) || 50000),
-      businessScale: businessScale || 'Standard Small Commercial Unit',
-      premisesType: premisesType || 'Rented Commercial Space',
-      experienceLevel: experienceLevel || 'Beginner / First-Time',
-      entrepreneurCategory: entrepreneurCategory || 'General',
-      areaType: areaType || 'Rural',
-      language: language === 'hi' ? 'hi' : language === 'ta' ? 'ta' : 'en',
-    };
-
-    const result = await runVentureAgent(input);
-
-    return NextResponse.json({
-      success: true,
-      result,
-    });
-  } catch (error: any) {
-    console.error('Agent Orchestration API Error:', error);
+    console.error('Agent API error:', error);
     return NextResponse.json(
-      { error: error?.message || 'Failed to execute project appraisal agent.' },
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : 'Failed to execute project appraisal pipeline.',
+        code: 'AGENT_ERROR',
+      },
       { status: 500 }
     );
   }
